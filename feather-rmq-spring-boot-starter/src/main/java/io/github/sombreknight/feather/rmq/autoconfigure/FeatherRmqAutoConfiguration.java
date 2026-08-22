@@ -1,0 +1,99 @@
+package io.github.sombreknight.feather.rmq.autoconfigure;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.sombreknight.feather.rmq.core.FeatherProducer;
+import io.github.sombreknight.feather.rmq.core.MessageIdempotencyHandler;
+import io.github.sombreknight.feather.rmq.support.FeatherCodec;
+import io.github.sombreknight.feather.rmq.support.FeatherListenerRegistry;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.util.StringUtils;
+
+/**
+ * feather-rmq 自动配置。
+ *
+ * <p>当配置 {@code feather.rmq.enabled=true}（默认）时接管 RabbitMQ 连接、发送与声明式消费：
+ * 自建 {@link CachingConnectionFactory}（与 {@code spring.rabbitmq.*} 独立），
+ * 暴露 {@link FeatherProducer}（发送 API）与 {@link FeatherListenerRegistry}（扫描注册
+ * {@code @FeatherListener} 声明式消费者）。</p>
+ *
+ * @author sombreknight
+ * @since 0.1.0
+ */
+@AutoConfiguration
+@EnableConfigurationProperties(FeatherRmqProperties.class)
+@ConditionalOnClass({RabbitTemplate.class, CachingConnectionFactory.class})
+@ConditionalOnProperty(prefix = "feather.rmq", name = "enabled", havingValue = "true", matchIfMissing = true)
+public class FeatherRmqAutoConfiguration {
+
+    /**
+     * 框架自有连接工厂。
+     */
+    @Bean
+    @ConditionalOnMissingBean(ConnectionFactory.class)
+    public ConnectionFactory featherConnectionFactory(FeatherRmqProperties properties) {
+        CachingConnectionFactory factory = new CachingConnectionFactory();
+        factory.setAddresses(properties.getAddresses());
+        factory.setUsername(properties.getUsername());
+        factory.setPassword(properties.getPassword());
+        factory.setVirtualHost(properties.getVirtualHost());
+        return factory;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RabbitAdmin.class)
+    public RabbitAdmin featherRabbitAdmin(ConnectionFactory connectionFactory) {
+        RabbitAdmin admin = new RabbitAdmin(connectionFactory);
+        admin.setAutoStartup(true);
+        return admin;
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(RabbitTemplate.class)
+    public RabbitTemplate featherRabbitTemplate(ConnectionFactory connectionFactory) {
+        return new RabbitTemplate(connectionFactory);
+    }
+
+    @Bean
+    public FeatherCodec featherCodec(ObjectProvider<ObjectMapper> objectMapperProvider) {
+        return new FeatherCodec(objectMapperProvider.getIfAvailable(ObjectMapper::new));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(FeatherProducer.class)
+    public FeatherProducer featherProducer(RabbitTemplate rabbitTemplate, RabbitAdmin rabbitAdmin,
+                                           FeatherCodec featherCodec, FeatherRmqProperties properties) {
+        return new FeatherProducer(rabbitTemplate, rabbitAdmin, featherCodec, resolveAppName(properties));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(FeatherListenerRegistry.class)
+    public FeatherListenerRegistry featherListenerRegistry(ApplicationContext applicationContext,
+                                                           ConnectionFactory connectionFactory,
+                                                           RabbitAdmin rabbitAdmin,
+                                                           FeatherCodec featherCodec,
+                                                           FeatherProducer featherProducer,
+                                                           ObjectProvider<MessageIdempotencyHandler> idempotencyProvider,
+                                                           FeatherRmqProperties properties) {
+        return new FeatherListenerRegistry(applicationContext, connectionFactory, rabbitAdmin, featherCodec,
+                featherProducer, idempotencyProvider.getIfAvailable(), resolveAppName(properties));
+    }
+
+    private static String resolveAppName(FeatherRmqProperties properties) {
+        if (StringUtils.hasText(properties.getApplicationName())) {
+            return properties.getApplicationName();
+        }
+        throw new IllegalStateException(
+                "feather.rmq.application-name is required when spring.application.name is not set.");
+    }
+}

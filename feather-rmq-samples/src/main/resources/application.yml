@@ -1,0 +1,17 @@
+server:
+  port: 9090
+
+spring:
+  application:
+    name: feather-rmq-samples
+
+feather:
+  rmq:
+    addresses: localhost:5672
+    username: guest
+    password: guest
+    virtual-host: /
+
+logging:
+  level:
+    io.github.sombreknight.feather: debug
