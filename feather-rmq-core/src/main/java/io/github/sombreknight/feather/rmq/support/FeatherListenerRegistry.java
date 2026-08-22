@@ -7,7 +7,6 @@ import io.github.sombreknight.feather.rmq.annotation.FeatherListener;
 import io.github.sombreknight.feather.rmq.core.ExchangeType;
 import io.github.sombreknight.feather.rmq.core.FeatherEnvelope;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
-import io.github.sombreknight.feather.rmq.core.MessageIdempotencyHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Binding;
@@ -54,7 +53,6 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
     private final RabbitAdmin rabbitAdmin;
     private final FeatherCodec codec;
     private final FeatherProducer producer;
-    private final MessageIdempotencyHandler idempotencyHandler;
     private final String appName;
 
     private final List<SimpleMessageListenerContainer> containers = new ArrayList<>();
@@ -65,14 +63,12 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
                                    RabbitAdmin rabbitAdmin,
                                    FeatherCodec codec,
                                    FeatherProducer producer,
-                                   MessageIdempotencyHandler idempotencyHandler,
                                    String appName) {
         this.applicationContext = applicationContext;
         this.connectionFactory = connectionFactory;
         this.rabbitAdmin = rabbitAdmin;
         this.codec = codec;
         this.producer = producer;
-        this.idempotencyHandler = idempotencyHandler;
         this.appName = appName;
     }
 
@@ -191,16 +187,8 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
         FeatherEnvelope envelope = codec.toEnvelope(message);
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
         try {
-            if (idempotencyHandler != null && idempotencyHandler.isDuplicate(envelope)) {
-                log.info("feather-rmq: duplicate message skipped. traceId={}, queue={}", envelope.getTraceId(), endpoint.queueName);
-                channel.basicAck(deliveryTag, false);
-                return;
-            }
             Object[] args = resolveArgs(endpoint.listener.method, message, envelope);
             endpoint.listener.method.invoke(endpoint.listener.bean, args);
-            if (idempotencyHandler != null) {
-                idempotencyHandler.markConsumed(envelope);
-            }
             channel.basicAck(deliveryTag, false);
         } catch (Throwable e) {
             Throwable cause = e instanceof InvocationTargetException && e.getCause() != null ? e.getCause() : e;

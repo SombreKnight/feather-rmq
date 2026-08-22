@@ -2,7 +2,6 @@ package io.github.sombreknight.feather.rmq.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
-import io.github.sombreknight.feather.rmq.core.MessageIdempotencyHandler;
 import io.github.sombreknight.feather.rmq.support.FeatherCodec;
 import io.github.sombreknight.feather.rmq.support.FeatherListenerRegistry;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
@@ -83,10 +82,9 @@ public class FeatherRmqAutoConfiguration {
                                                            RabbitAdmin rabbitAdmin,
                                                            FeatherCodec featherCodec,
                                                            FeatherProducer featherProducer,
-                                                           ObjectProvider<MessageIdempotencyHandler> idempotencyProvider,
                                                            FeatherRmqProperties properties) {
         return new FeatherListenerRegistry(applicationContext, connectionFactory, rabbitAdmin, featherCodec,
-                featherProducer, idempotencyProvider.getIfAvailable(), resolveAppName(properties));
+                featherProducer, resolveAppName(properties));
     }
 
     private static String resolveAppName(FeatherRmqProperties properties) {

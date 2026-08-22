@@ -14,7 +14,7 @@
 | 10+ 个 addReceiver 重载 + MqProcessor/MqRunner 双轨 | 统一 `@FeatherListener` 注解 |
 | `kukespace.rabbitmq.{type}.*` 多连接魔法键 | 一套连接，vhost 天然隔离环境 |
 | 队列名自动拼 vhost + app | 队列名 = `{producer}.{consumer}.{bindKey}`，语义自含 |
-| 强绑 Redis 幂等、AppIdContextHolder、TraceHelper、HaoDate | SPI 化 / 标准头 / 全部剥离 |
+| 强绑 Redis 幂等、AppIdContextHolder、TraceHelper、HaoDate | 全部剥离，投递语义为 at-least-once |
 | 自建 SimpleMessageListenerContainer + Thread 轮询补偿 | Spring AMQP 容器 + 确认回调由框架管理 |
 | 延迟/失败 exchange 硬编码全局名 | `feather.delay` / `feather.dlq` 框架内部管理 |
 
@@ -75,7 +75,7 @@ producer.delay(bindKey, msg, ttl)
 - `@FeatherDlqHandler(publisher, bindKey)` 与监听器按队列关联，可同放一个类
 
 **ack 顺序**：先重投（延迟/DLQ）成功，再 ack 原消息；重投失败则不 ack，
-消息 requeue（可能重复消费，幂等 SPI 兜底）。
+消息 requeue（可能重复消费，使用者自行幂等兜底，见第 8 节）。
 
 ## 7. 消息信封与头
 
@@ -84,10 +84,16 @@ producer.delay(bindKey, msg, ttl)
 - 自定义头 `x-feather-*`：trace-id、published-at、publisher-app、retry-count、dead-reason
 - `@FeatherHeader("name")` 按名注入并类型转换；`@FeatherHeader()` 注入完整 `FeatherEnvelope`
 
-## 8. 幂等（SPI）
+## 8. 投递语义与幂等（使用者职责）
 
-`MessageIdempotencyHandler`：`isDuplicate()` 返回 true 则跳过业务方法，成功后 `markConsumed()`。
-默认不启用；提供 Bean 即启用。框架不绑定存储。
+框架承诺 **at-least-once**：重试、消费者崩溃、网络抖动都会导致同一消息重复消费。
+**不提供幂等 SPI**——幂等是业务语义（去重键是业务键，不是消息 ID），框架无法通用实现，
+提供伪 SPI 会诱导错误用法并引入 markConsumed 与重试链路的交互 bug。
+
+框架的职责边界：
+- 消息身份稳定：首投/重试/死信共享同一 messageId/traceId，header 原样保留
+- 暴露 retryCount：`@FeatherHeader(FeatherHeaders.RETRY_COUNT)`
+- 文档提供最佳实践（业务键去重参考实现）
 
 ## 9. 并发模型
 
@@ -96,6 +102,7 @@ SimpleMessageListenerContainer，MANUAL ack，prefetch=1，concurrency 默认 5�
 ## 10. 明确不做的（v0.1）
 
 - fanout / headers 交换机
+- 幂等 SPI（业务语义，使用者职责，见第 8 节）
 - 批量消费（batch receive）
 - 接口代理式发布者（`@FeatherPublisher`，候选 v0.2）
 - 消息补偿/对账（发送确认回调，v0.2 评估）

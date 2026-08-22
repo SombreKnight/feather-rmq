@@ -10,7 +10,7 @@
 - **延迟消息开箱即用**：TTL + 死信实现，无需安装任何 RabbitMQ 插件，消费者无感
 - **失败自动重试 + 死信**：指数退避（2s/10s/1min/5min/30min），默认 5 次后进 DLQ，`@FeatherDlqHandler` 兜底
 - **命名约定单一事实源**：队列名自带 `{producer}.{consumer}.{bindKey}` 完整链路，管理后台一眼可读
-- **幂等 SPI**：不绑定任何存储，用户提供 `MessageIdempotencyHandler` Bean 即启用
+- **消息身份全程稳定**：同一业务消息的所有投递（首投/重试/死信）共享同一个 messageId，消费者可自行幂等
 
 ## 快速开始
 
@@ -103,19 +103,26 @@ dlq exchange   = feather.dlq（框架内部，用户不可见）
 消费方法抛异常 → 框架 ack 原消息并按退避表延迟重投 → 超限进 `{queue}.dlq`。
 未提供 `@FeatherDlqHandler` 时死信消息留在 DLQ 队列，供人工排障。
 
-## 幂等
+## 幂等消费（使用者职责）
+
+feather-rmq 采用 **at-least-once 投递**语义：网络抖动、消费者崩溃、框架自动重试都可能导致**同一消息被多次消费**。
+框架不提供幂等 SPI（幂等是业务语义，框架无法通用实现），但保证：
+
+- 同一业务消息的所有投递共享同一个 `messageId`/`traceId`（header 原样保留）
+- 可用 `@FeatherHeader(FeatherHeaders.RETRY_COUNT)` 感知当前是第几次投递
+
+**消费者必须自行保证幂等**，去重键建议使用业务键（订单号、流水号）而非消息 ID。参考实现：
 
 ```java
-@Bean
-public MessageIdempotencyHandler idempotencyHandler(RedisTemplate<String, String> redis) {
-    return new MessageIdempotencyHandler() {
-        public boolean isDuplicate(FeatherEnvelope env) {
-            return Boolean.TRUE.equals(redis.hasKey("mq:" + env.getTraceId()));
-        }
-        public void markConsumed(FeatherEnvelope env) {
-            redis.opsForValue().set("mq:" + env.getTraceId(), "1", Duration.ofDays(1));
-        }
-    };
+@FeatherListener(bindKey = "order.paid")
+public void onPaid(OrderPaidEvent event,
+                   @FeatherHeader(FeatherHeaders.TRACE_ID) String traceId) {
+    String bizKey = "mq:order-paid:" + event.orderId();      // 业务键，不是 traceId
+    if (Boolean.TRUE.equals(redis.hasKey(bizKey))) {
+        return;                                               // 已处理过，直接跳过
+    }
+    orderService.markPaid(event.orderId());                   // 业务副作用
+    redis.opsForValue().set(bizKey, "1", Duration.ofDays(1)); // 成功后记录
 }
 ```
 

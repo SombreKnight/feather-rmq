@@ -31,7 +31,7 @@ feather-rmq
 ├── feather-rmq-core                   # 核心（spring-rabbit + jackson + slf4j，不依赖 boot）
 │   └── io/github/sombreknight/feather/rmq
 │       ├── annotation   @FeatherListener / @FeatherDlqHandler / @FeatherHeader
-│       ├── core         ExchangeType / FeatherProducer / FeatherEnvelope / MessageIdempotencyHandler(SPI)
+│       ├── core         ExchangeType / FeatherProducer / FeatherEnvelope
 │       ├── support      NamingStrategy / FeatherHeaders / FeatherCodec / RetryPolicy / FeatherListenerRegistry
 │       └── exception    FeatherRmqException
 ├── feather-rmq-spring-boot-starter    # FeatherRmqAutoConfiguration + FeatherRmqProperties
@@ -54,7 +54,8 @@ feather-rmq
 2. **消息头**：自定义头一律 `x-feather-*` 前缀（见 `FeatherHeaders`），不引入公司前缀
 3. **消费语义**：用户方法抛异常=失败进重试；返回 void；永远不暴露 channel/ack
 4. **重试**：`maxRetry` 默认 5，`0`=直接 DLQ，`-1`=无限；退避表见 `RetryPolicy`（不许改数值）
-5. **幂等**：只留 SPI，不绑 Redis/DB；`MessageIdempotencyHandler` Bean 存在即启用
+5. **投递语义**：at-least-once；不提供幂等 SPI（幂等是业务语义，去重键是业务键）；
+   框架保证 messageId/traceId 全程稳定，暴露 retryCount 供使用者自行去重
 6. **core 零 boot 依赖**；starter 只做装配；samples 不发布
 
 ## 5. 构建与测试
