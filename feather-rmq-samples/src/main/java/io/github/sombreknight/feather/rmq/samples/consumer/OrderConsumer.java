@@ -49,9 +49,9 @@ public class OrderConsumer {
     }
 
     /**
-     * 触发重试链路的示例：始终抛异常，用于观察 2s/10s/1min/5min/30min 退避与 DLQ。
+     * 触发重试链路的示例：始终抛异常，maxRetry=0 表示失败直接进 DLQ（快速验证死信链路）。
      */
-    @FeatherListener(bindKey = "order.fail")
+    @FeatherListener(bindKey = "order.fail", maxRetry = 0)
     public void onFail(OrderPaidEvent event) {
         throw new IllegalStateException("simulated failure for retry/dql demo: " + event);
     }

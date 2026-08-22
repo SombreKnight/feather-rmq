@@ -151,10 +151,10 @@ public class FeatherProducer {
         Map<String, Object> args = new HashMap<>();
         args.put("x-dead-letter-exchange", exchangeName);
         args.put("x-dead-letter-routing-key", bindKey);
+        admin.declareExchange(new ExchangeBuilder(NamingStrategy.DELAY_EXCHANGE, "direct").durable(true).build());
         admin.declareQueue(new Queue(queueName, true, false, false, args));
         admin.declareBinding(new Binding(queueName, Binding.DestinationType.QUEUE,
                 NamingStrategy.DELAY_EXCHANGE, queueName, new HashMap<>()));
-        admin.declareExchange(new ExchangeBuilder(NamingStrategy.DELAY_EXCHANGE, "direct").durable(true).build());
         return queueName;
     }
 }

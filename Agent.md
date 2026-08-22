@@ -80,6 +80,12 @@ mvn spring-boot:run -pl feather-rmq-samples   # 需要本地 rabbit
 3. **topic bindKey 进队列名**：`order.#` 若直接拼队列名会出现 `#`；`NamingStrategy.normalize()`
    负责去通配符 + 清理连续点/尾部点（有单测覆盖）
 4. **延迟队列 head-of-line**：per-message TTL 单队列会有队头阻塞，必须按 (exchange, bindKey, ttl) 分区
+5. **RabbitAdmin 声明顺序敏感**：declareBinding 前必须先 declareExchange——delay 链路曾因
+   先绑 exchange 后声明 `feather.delay` 交换机而 404（NOT_FOUND）；declaredExchanges 缓存
+   只针对业务交换机，`feather.delay` 的声明必须放在 delay 队列声明之前
+6. **`feather.rmq.application-name` 不会自动回退 spring.application.name**：FeatherRmqProperties
+   只绑定 `feather.rmq.*` 前缀，回退逻辑必须经 Environment 读 `spring.application.name`
+   （v0.1 曾因缺失导致 samples 启动失败）
 
 ## 7. 发布（v0.1 未发布，流程预置）
 

@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
 
 /**
@@ -71,8 +72,9 @@ public class FeatherRmqAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(FeatherProducer.class)
     public FeatherProducer featherProducer(RabbitTemplate rabbitTemplate, RabbitAdmin rabbitAdmin,
-                                           FeatherCodec featherCodec, FeatherRmqProperties properties) {
-        return new FeatherProducer(rabbitTemplate, rabbitAdmin, featherCodec, resolveAppName(properties));
+                                           FeatherCodec featherCodec, FeatherRmqProperties properties,
+                                           Environment environment) {
+        return new FeatherProducer(rabbitTemplate, rabbitAdmin, featherCodec, resolveAppName(properties, environment));
     }
 
     @Bean
@@ -82,16 +84,24 @@ public class FeatherRmqAutoConfiguration {
                                                            RabbitAdmin rabbitAdmin,
                                                            FeatherCodec featherCodec,
                                                            FeatherProducer featherProducer,
-                                                           FeatherRmqProperties properties) {
+                                                           FeatherRmqProperties properties,
+                                                           Environment environment) {
         return new FeatherListenerRegistry(applicationContext, connectionFactory, rabbitAdmin, featherCodec,
-                featherProducer, resolveAppName(properties));
+                featherProducer, resolveAppName(properties, environment));
     }
 
-    private static String resolveAppName(FeatherRmqProperties properties) {
+    /**
+     * 应用名解析：{@code feather.rmq.application-name} 优先，其次 {@code spring.application.name}。
+     */
+    private static String resolveAppName(FeatherRmqProperties properties, Environment environment) {
         if (StringUtils.hasText(properties.getApplicationName())) {
             return properties.getApplicationName();
         }
+        String springName = environment.getProperty("spring.application.name");
+        if (StringUtils.hasText(springName)) {
+            return springName;
+        }
         throw new IllegalStateException(
-                "feather.rmq.application-name is required when spring.application.name is not set.");
+                "feather.rmq.application-name is required (or set spring.application.name).");
     }
 }
