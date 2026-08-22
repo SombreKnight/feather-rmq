@@ -31,10 +31,12 @@ feather-rmq
 ├── feather-rmq-core                   # 核心（spring-rabbit + jackson + slf4j，不依赖 boot）
 │   └── io/github/sombreknight/feather/rmq
 │       ├── annotation   @FeatherListener / @FeatherDlqHandler / @FeatherHeader
-│       ├── core         ExchangeType / FeatherProducer / FeatherEnvelope
+│       │                 @FeatherPublisher / @FeatherRoute（声明式发布者，v0.2）
+│       ├── core         ExchangeType / FeatherProducer / FeatherEnvelope / FeatherPublisherFactory
 │       ├── support      NamingStrategy / FeatherHeaders / FeatherCodec / RetryPolicy / FeatherListenerRegistry
 │       └── exception    FeatherRmqException
 ├── feather-rmq-spring-boot-starter    # FeatherRmqAutoConfiguration + FeatherRmqProperties
+│   └── FeatherPublisherRegistrar（@Import 注册接口代理）
 │   └── META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
 └── feather-rmq-samples                # 可运行示例（连本地 rabbit，端口 9090，不发布）
 ```
@@ -86,6 +88,13 @@ mvn spring-boot:run -pl feather-rmq-samples   # 需要本地 rabbit
 6. **`feather.rmq.application-name` 不会自动回退 spring.application.name**：FeatherRmqProperties
    只绑定 `feather.rmq.*` 前缀，回退逻辑必须经 Environment 读 `spring.application.name`
    （v0.1 曾因缺失导致 samples 启动失败）
+7. **auto-configuration 不能注册 BeanDefinitionRegistryPostProcessor**：处理时机太晚，
+   `@FeatherPublisher` 扫描必须用 `@Import(ImportBeanDefinitionRegistrar)`（MyBatis starter 同款）
+8. **ClassPathScanningCandidateComponentProvider 默认过滤顶层接口**：`isCandidateComponent`
+   要求 `isAbstract() && hasInterfaces()`，不继承其他接口的接口会被过滤——必须覆写只认 `isInterface()`
+9. **发布者接口扫描必须在 bean 创建前完成**：ImportBeanDefinitionRegistrar 的
+   `registerBeanDefinitions` 里只注册 BeanDefinition（supplier 延迟获取 FeatherPublisherFactory），
+   不能在注册阶段直接 getBean
 
 ## 7. 发布（v0.1 未发布，流程预置）
 
@@ -95,9 +104,8 @@ GPG 无口令密钥 + GitHub Actions），发布前补：
 - `~/.m2/settings.xml` server id `central`（与 aliyun mirror 分开配置）
 - `.github/workflows/release.yml`（setup-java v4，server-username/server-password 用 `${env.X}` 占位符）
 
-## 8. 待办（v0.2 候选）
+## 8. 待办（v0.3 候选）
 
-- 接口代理式发布者 `@FeatherPublisher`
-- 发送确认回调与补偿
+- 发送确认的补偿/对账（当前仅 nack 日志）
 - delayed-message-exchange 插件可选支持
 - 批量消费

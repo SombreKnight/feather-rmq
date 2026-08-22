@@ -99,11 +99,16 @@ producer.delay(bindKey, msg, ttl)
 
 SimpleMessageListenerContainer，MANUAL ack，prefetch=1，concurrency 默认 5（含上限，不做弹性伸缩）。
 
-## 10. 明确不做的（v0.1）
+## 10. 明确不做的
 
 - fanout / headers 交换机
 - 幂等 SPI（业务语义，使用者职责，见第 8 节）
 - 批量消费（batch receive）
-- 接口代理式发布者（`@FeatherPublisher`，候选 v0.2）
-- 消息补偿/对账（发送确认回调，v0.2 评估）
 - delayed-message-exchange 插件支持
+
+## 11. v0.2 特性
+
+- **声明式发布者**：`@FeatherPublisher` 接口 + `@FeatherRoute` 方法 → JDK 动态代理（`FeatherPublisherFactory`），
+  经 `@Import(ImportBeanDefinitionRegistrar)` 在 bean 创建前注册（auto-configuration 里
+  不能注册 BeanDefinitionRegistryPostProcessor——处理时机太晚）
+- **发布者确认**：`feather.rmq.publisher-confirms=true` 开启 CORRELATED 确认 + nack WARN 日志

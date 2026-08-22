@@ -2,8 +2,11 @@ package io.github.sombreknight.feather.rmq.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
+import io.github.sombreknight.feather.rmq.core.FeatherPublisherFactory;
 import io.github.sombreknight.feather.rmq.support.FeatherCodec;
 import io.github.sombreknight.feather.rmq.support.FeatherListenerRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
@@ -16,6 +19,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
 
@@ -32,9 +36,12 @@ import org.springframework.util.StringUtils;
  */
 @AutoConfiguration
 @EnableConfigurationProperties(FeatherRmqProperties.class)
+@Import(FeatherPublisherRegistrar.class)
 @ConditionalOnClass({RabbitTemplate.class, CachingConnectionFactory.class})
 @ConditionalOnProperty(prefix = "feather.rmq", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class FeatherRmqAutoConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(FeatherRmqAutoConfiguration.class);
 
     /**
      * 框架自有连接工厂。
@@ -47,6 +54,9 @@ public class FeatherRmqAutoConfiguration {
         factory.setUsername(properties.getUsername());
         factory.setPassword(properties.getPassword());
         factory.setVirtualHost(properties.getVirtualHost());
+        if (properties.isPublisherConfirms()) {
+            factory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
+        }
         return factory;
     }
 
@@ -60,8 +70,17 @@ public class FeatherRmqAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(RabbitTemplate.class)
-    public RabbitTemplate featherRabbitTemplate(ConnectionFactory connectionFactory) {
-        return new RabbitTemplate(connectionFactory);
+    public RabbitTemplate featherRabbitTemplate(ConnectionFactory connectionFactory, FeatherRmqProperties properties) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        if (properties.isPublisherConfirms()) {
+            template.setConfirmCallback((correlationData, ack, cause) -> {
+                if (!ack) {
+                    log.warn("feather-rmq: message nack. traceId={}, cause={}",
+                            correlationData == null ? null : correlationData.getId(), cause);
+                }
+            });
+        }
+        return template;
     }
 
     @Bean
@@ -75,6 +94,12 @@ public class FeatherRmqAutoConfiguration {
                                            FeatherCodec featherCodec, FeatherRmqProperties properties,
                                            Environment environment) {
         return new FeatherProducer(rabbitTemplate, rabbitAdmin, featherCodec, resolveAppName(properties, environment));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(FeatherPublisherFactory.class)
+    public FeatherPublisherFactory featherPublisherFactory(FeatherProducer featherProducer) {
+        return new FeatherPublisherFactory(featherProducer);
     }
 
     @Bean

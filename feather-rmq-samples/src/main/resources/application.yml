@@ -11,6 +11,7 @@ feather:
     username: guest
     password: guest
     virtual-host: /
+    publisher-confirms: true
 
 logging:
   level:

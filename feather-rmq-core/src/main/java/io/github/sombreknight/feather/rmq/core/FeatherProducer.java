@@ -9,6 +9,7 @@ import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
@@ -125,15 +126,16 @@ public class FeatherProducer {
         ensureExchange(exchange, type);
         String traceId = UUID.randomUUID().toString();
         Message message = codec.encode(payload, traceId, appName);
+        CorrelationData correlation = new CorrelationData(traceId);
         if (delay == null || delay.isZero() || delay.isNegative()) {
-            template.send(exchange, routingKey, message);
+            template.send(exchange, routingKey, message, correlation);
             return;
         }
         long ttlMillis = delay.toMillis();
         long ttlSeconds = Math.max(1, (ttlMillis + 999) / 1000);
         String delayQueue = ensureDelayQueue(exchange, routingKey, ttlSeconds);
         message.getMessageProperties().setExpiration(String.valueOf(ttlMillis));
-        template.send(NamingStrategy.DELAY_EXCHANGE, delayQueue, message);
+        template.send(NamingStrategy.DELAY_EXCHANGE, delayQueue, message, correlation);
     }
 
     private void ensureExchange(String exchangeName, ExchangeType type) {

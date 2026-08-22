@@ -42,6 +42,9 @@ public class FeatherRmqProperties {
     /** 应用名（用于 exchange/queue 命名与生产/消费身份标识），默认取 spring.application.name */
     private String applicationName = "";
 
+    /** 是否开启发布者确认（publisher confirms），开启后发送失败（nack）会记录 WARN 日志，默认关闭 */
+    private boolean publisherConfirms = false;
+
     public boolean isEnabled() {
         return enabled;
     }
@@ -88,5 +91,13 @@ public class FeatherRmqProperties {
 
     public void setApplicationName(String applicationName) {
         this.applicationName = applicationName;
+    }
+
+    public boolean isPublisherConfirms() {
+        return publisherConfirms;
+    }
+
+    public void setPublisherConfirms(boolean publisherConfirms) {
+        this.publisherConfirms = publisherConfirms;
     }
 }

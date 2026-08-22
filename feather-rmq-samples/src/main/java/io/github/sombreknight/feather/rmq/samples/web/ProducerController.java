@@ -3,6 +3,8 @@ package io.github.sombreknight.feather.rmq.samples.web;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
 import io.github.sombreknight.feather.rmq.samples.event.OrderCreatedEvent;
 import io.github.sombreknight.feather.rmq.samples.event.OrderPaidEvent;
+import io.github.sombreknight.feather.rmq.samples.publisher.OrderPublisher;
+import io.github.sombreknight.feather.rmq.samples.publisher.OrderTopicPublisher;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,6 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * GET /send/topic     → topic 发送 order.paid
  * GET /send/delay     → 延迟 10s 发送 order.created
  * GET /send/fail      → 发送 order.fail（消费者恒抛异常，观察重试退避与 DLQ）
+ * GET /send/declarative → 声明式发布者（接口代理）：created + 5s 延迟 + topic paid
  * </pre>
  *
  * @author sombreknight
@@ -30,6 +33,12 @@ public class ProducerController {
 
     @Resource
     private FeatherProducer producer;
+
+    @Resource
+    private OrderPublisher orderPublisher;
+
+    @Resource
+    private OrderTopicPublisher orderTopicPublisher;
 
     @GetMapping("/direct")
     public String direct() {
@@ -59,5 +68,13 @@ public class ProducerController {
         producer.direct("order.fail",
                 new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()));
         return "fail sent: order.fail (consumer always throws)";
+    }
+
+    @GetMapping("/declarative")
+    public String declarative() {
+        orderPublisher.created(new OrderCreatedEvent(ThreadLocalRandom.current().nextLong(100000), "declarative book", 1));
+        orderPublisher.createdLater(new OrderCreatedEvent(ThreadLocalRandom.current().nextLong(100000), "declarative delay book", 2));
+        orderTopicPublisher.paid(new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()));
+        return "declarative sent: created + createdLater(5s) + topic paid";
     }
 }

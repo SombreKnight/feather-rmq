@@ -6,10 +6,12 @@
 ## 特性
 
 - **声明式消费者**：`@FeatherListener` 标注方法即完成交换机/队列/绑定声明与监听，用户只写业务方法
-- **声明式发布**：注入 `FeatherProducer`，一行发送 direct / topic / 延迟消息
+- **声明式发布者**：`@FeatherPublisher` 接口 + `@FeatherRoute` 方法，框架自动生成代理实现（v0.2）；
+  也可注入 `FeatherProducer` 命令式发送
 - **延迟消息开箱即用**：TTL + 死信实现，无需安装任何 RabbitMQ 插件，消费者无感
 - **失败自动重试 + 死信**：指数退避（2s/10s/1min/5min/30min），默认 5 次后进 DLQ，`@FeatherDlqHandler` 兜底
 - **命名约定单一事实源**：队列名自带 `{producer}.{consumer}.{bindKey}` 完整链路，管理后台一眼可读
+- **发布者确认可选**：`feather.rmq.publisher-confirms=true` 开启，发送失败（nack）自动 WARN 日志
 - **消息身份全程稳定**：同一业务消息的所有投递（首投/重试/死信）共享同一个 messageId，消费者可自行幂等
 
 ## 快速开始
@@ -52,7 +54,6 @@ producer.delayAt("order.created", event, Instant.parse("2026-08-23T10:00:00Z"));
 ```
 
 ### 4. 消费消息
-
 ```java
 @Component
 public class OrderConsumer {
@@ -77,6 +78,37 @@ public class OrderConsumer {
     public void onDead(OrderCreatedEvent event,
                        @FeatherHeader(FeatherHeaders.DEAD_REASON) String reason) { }
 }
+```
+
+### 5. 声明式发布者（接口代理，v0.2）
+
+```java
+@FeatherPublisher(type = ExchangeType.DIRECT)   // 默认 DIRECT；TOPIC 则 exchange={app}.topic
+public interface OrderPublisher {
+
+    @FeatherRoute("order.created")              // routingKey
+    void created(OrderCreatedEvent event);
+
+    @FeatherRoute(value = "order.created", delay = "5m")   // 延迟发布，消费者无感
+    void createdLater(OrderCreatedEvent event);
+}
+```
+
+框架启动时扫描接口并自动注册代理 Bean（bean 名 = 接口名首字母小写），直接注入：
+
+```java
+@Resource
+private OrderPublisher orderPublisher;
+
+orderPublisher.created(event);
+```
+
+### 6. 发布者确认（可选）
+
+```yaml
+feather:
+  rmq:
+    publisher-confirms: true   # 开启后发送失败（nack）记录 WARN 日志
 ```
 
 ## 命名约定（单一事实源）
