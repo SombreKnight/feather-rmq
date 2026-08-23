@@ -1,5 +1,9 @@
 # Feather RMQ
 
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.sombreknight/feather-rmq-spring-boot-starter)](https://search.maven.org/artifact/io.github.sombreknight/feather-rmq-spring-boot-starter)
+[![CI](https://github.com/SombreKnight/feather-rmq/actions/workflows/ci.yml/badge.svg)](https://github.com/SombreKnight/feather-rmq/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
 基于 Spring AMQP 的轻量级声明式 RabbitMQ 开发框架。对标 [feather-orm](https://github.com/SombreKnight/feather-orm) 的极简设计哲学：
 **只做 direct / topic 两类消息，声明式开发，零样板代码。**
 
