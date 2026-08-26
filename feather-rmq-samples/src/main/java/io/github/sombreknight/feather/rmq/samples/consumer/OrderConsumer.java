@@ -1,23 +1,22 @@
 package io.github.sombreknight.feather.rmq.samples.consumer;
 
 import io.github.sombreknight.feather.rmq.annotation.FeatherDlqHandler;
-import io.github.sombreknight.feather.rmq.annotation.FeatherHeader;
 import io.github.sombreknight.feather.rmq.annotation.FeatherListener;
 import io.github.sombreknight.feather.rmq.core.ExchangeType;
+import io.github.sombreknight.feather.rmq.core.FeatherMessage;
 import io.github.sombreknight.feather.rmq.samples.event.OrderCreatedEvent;
 import io.github.sombreknight.feather.rmq.samples.event.OrderPaidEvent;
-import io.github.sombreknight.feather.rmq.support.FeatherHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
-
 /**
- * 声明式消费者示例。
+ * 声明式消费者示例（v1.0 类型驱动注入）。
  *
  * <p>同一个类可以声明多个监听器（direct / topic / dlq 兜底），
- * 通过 {@code publisher + bindKey} 关联，用户只写业务方法。</p>
+ * 通过 {@code publisher + bindKey} 关联，用户只写业务方法。
+ * 参数注入无需任何注解：{@link FeatherMessage} 类型参数注入完整消息上下文，
+ * 其余唯一参数反序列化为业务对象。</p>
  *
  * @author sombreknight
  * @since 0.1.0
@@ -32,20 +31,19 @@ public class OrderConsumer {
      * 失败自动重试（默认 5 次指数退避），耗尽后进 DLQ。
      */
     @FeatherListener(bindKey = "order.created")
-    public void onCreated(OrderCreatedEvent event,
-                          @FeatherHeader(FeatherHeaders.TRACE_ID) String traceId,
-                          @FeatherHeader(FeatherHeaders.PUBLISHED_AT) Instant publishedAt) {
-        log.info("[direct] order.created received: {} traceId={} publishedAt={}", event, traceId, publishedAt);
+    public void onCreated(OrderCreatedEvent event, FeatherMessage message) {
+        log.info("[direct] order.created received: {} traceId={} publishedAt={}",
+                event, message.getTraceId(), message.getPublishedAt());
     }
 
     /**
-     * topic 通配订阅：bindKey = order.# 收全部订单事件。
-     * 通配订阅的消息类型不固定，这里演示原始 JSON 字符串入参。
+     * topic 通配订阅：bindKey = order.# 收全部订单事件（含自定义头演示）。
+     * 通配订阅的消息类型不固定，这里演示原始 JSON 字符串入参 + FeatherMessage 读头。
      */
     @FeatherListener(type = ExchangeType.TOPIC, bindKey = "order.#")
-    public void onAllOrder(String rawJson,
-                           @FeatherHeader(FeatherHeaders.PUBLISHER_APP) String publisherApp) {
-        log.info("[topic] order.# received from {}: {}", publisherApp, rawJson);
+    public void onAllOrder(String rawJson, FeatherMessage message) {
+        log.info("[topic] order.# received from {}: {} (source={})",
+                message.getPublisherApp(), rawJson, message.getHeader("x-biz-source"));
     }
 
     /**
@@ -60,8 +58,7 @@ public class OrderConsumer {
      * 死信兜底：order.created 重试耗尽后进入 DLQ，这里人工兜底处理。
      */
     @FeatherDlqHandler(bindKey = "order.created")
-    public void onDeadCreated(OrderCreatedEvent event,
-                              @FeatherHeader(FeatherHeaders.DEAD_REASON) String deadReason) {
-        log.error("[dlq] order.created dead message: {} reason={}", event, deadReason);
+    public void onDeadCreated(OrderCreatedEvent event, FeatherMessage message) {
+        log.error("[dlq] order.created dead message: {} reason={}", event, message.getDeadReason());
     }
 }

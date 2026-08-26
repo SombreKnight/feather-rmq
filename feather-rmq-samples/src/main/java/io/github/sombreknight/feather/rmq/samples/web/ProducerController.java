@@ -4,13 +4,13 @@ import io.github.sombreknight.feather.rmq.core.FeatherProducer;
 import io.github.sombreknight.feather.rmq.samples.event.OrderCreatedEvent;
 import io.github.sombreknight.feather.rmq.samples.event.OrderPaidEvent;
 import io.github.sombreknight.feather.rmq.samples.publisher.OrderPublisher;
-import io.github.sombreknight.feather.rmq.samples.publisher.OrderTopicPublisher;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -18,10 +18,10 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <pre>
  * GET /send/direct    → direct 发送 order.created
- * GET /send/topic     → topic 发送 order.paid
+ * GET /send/topic     → topic 发送 order.paid（携带自定义头）
  * GET /send/delay     → 延迟 10s 发送 order.created
  * GET /send/fail      → 发送 order.fail（消费者恒抛异常，观察重试退避与 DLQ）
- * GET /send/declarative → 声明式发布者（接口代理）：created + 5s 延迟 + topic paid
+ * GET /send/declarative → 声明式发布者（接口代理）：created + 5s 延迟 + topic paid(带自定义头)
  * </pre>
  *
  * @author sombreknight
@@ -37,9 +37,6 @@ public class ProducerController {
     @Resource
     private OrderPublisher orderPublisher;
 
-    @Resource
-    private OrderTopicPublisher orderTopicPublisher;
-
     @GetMapping("/direct")
     public String direct() {
         long orderId = ThreadLocalRandom.current().nextLong(100000);
@@ -51,8 +48,9 @@ public class ProducerController {
     @GetMapping("/topic")
     public String topic() {
         producer.topic("order.paid",
-                new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()));
-        return "topic sent: order.paid";
+                new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()),
+                Map.of("x-biz-source", "topic-endpoint"));
+        return "topic sent: order.paid (with header x-biz-source)";
     }
 
     @GetMapping("/delay")
@@ -74,7 +72,8 @@ public class ProducerController {
     public String declarative() {
         orderPublisher.created(new OrderCreatedEvent(ThreadLocalRandom.current().nextLong(100000), "declarative book", 1));
         orderPublisher.createdLater(new OrderCreatedEvent(ThreadLocalRandom.current().nextLong(100000), "declarative delay book", 2));
-        orderTopicPublisher.paid(new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()));
-        return "declarative sent: created + createdLater(5s) + topic paid";
+        orderPublisher.paid(new OrderPaidEvent(ThreadLocalRandom.current().nextLong(100000), System.currentTimeMillis()),
+                Map.of("x-biz-source", "declarative"));
+        return "declarative sent: created + createdLater(5s) + topic paid(with header)";
     }
 }

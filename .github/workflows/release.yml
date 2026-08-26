@@ -9,6 +9,12 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    services:
+      # 发布前完整测试（集成测试需要真实 broker）
+      rabbitmq:
+        image: rabbitmq:3-management
+        ports:
+          - 5672:5672
     steps:
       - name: Checkout
         uses: actions/checkout@v4

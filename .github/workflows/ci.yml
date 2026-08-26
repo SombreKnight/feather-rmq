@@ -11,6 +11,12 @@ jobs:
     strategy:
       matrix:
         java: [ '17', '21' ]
+    services:
+      # 集成测试（samples 模块）需要真实 broker；本地不可达时测试自动跳过
+      rabbitmq:
+        image: rabbitmq:3-management
+        ports:
+          - 5672:5672
     steps:
       - name: Checkout
         uses: actions/checkout@v4

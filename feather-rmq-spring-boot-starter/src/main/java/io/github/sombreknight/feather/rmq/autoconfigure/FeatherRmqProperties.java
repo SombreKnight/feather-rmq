@@ -2,6 +2,8 @@ package io.github.sombreknight.feather.rmq.autoconfigure;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Duration;
+
 /**
  * feather-rmq 配置项。
  *
@@ -15,7 +17,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     username: guest
  *     password: guest
  *     virtual-host: /
- *     application-name: my-service   # 默认取 spring.application.name
+ *     application-name: my-service        # 默认取 spring.application.name
+ *     publisher-confirms: true            # 开启发布者确认 + 失败重发补偿链路
+ *     publisher-confirm-timeout: 60s      # 无确认超时（默认 60s）
+ *     publisher-retry-max: 5              # 失败重发上限（默认 5）
+ *     publisher-retry-base-delay: 1s      # 重发退避基数（默认 1s，第 N 次延迟 base*2^(N-1)）
  * }</pre>
  *
  * @author sombreknight
@@ -42,8 +48,21 @@ public class FeatherRmqProperties {
     /** 应用名（用于 exchange/queue 命名与生产/消费身份标识），默认取 spring.application.name */
     private String applicationName = "";
 
-    /** 是否开启发布者确认（publisher confirms），开启后发送失败（nack）会记录 WARN 日志，默认关闭 */
+    /**
+     * 是否开启发布者确认与可靠性补偿，默认关闭。
+     * 开启后启用 publisher-confirms + mandatory returns，并对 nack / 不可路由 / 超时未确认
+     * 三种失败统一退避重发（见 publisher-retry-*），重发耗尽交由 {@code SendFailureHandler} 兜底。
+     */
     private boolean publisherConfirms = false;
+
+    /** 确认超时：发送后超过该时长未收到 ack 判定为可疑，触发重发，默认 60s */
+    private Duration publisherConfirmTimeout = Duration.ofSeconds(60);
+
+    /** 失败重发上限（nack / 不可路由 / 超时统一计数），默认 5 */
+    private int publisherRetryMax = 5;
+
+    /** 重发退避基数：第 N 次重发延迟 base * 2^(N-1)，默认 1s */
+    private Duration publisherRetryBaseDelay = Duration.ofSeconds(1);
 
     public boolean isEnabled() {
         return enabled;
@@ -99,5 +118,29 @@ public class FeatherRmqProperties {
 
     public void setPublisherConfirms(boolean publisherConfirms) {
         this.publisherConfirms = publisherConfirms;
+    }
+
+    public Duration getPublisherConfirmTimeout() {
+        return publisherConfirmTimeout;
+    }
+
+    public void setPublisherConfirmTimeout(Duration publisherConfirmTimeout) {
+        this.publisherConfirmTimeout = publisherConfirmTimeout;
+    }
+
+    public int getPublisherRetryMax() {
+        return publisherRetryMax;
+    }
+
+    public void setPublisherRetryMax(int publisherRetryMax) {
+        this.publisherRetryMax = publisherRetryMax;
+    }
+
+    public Duration getPublisherRetryBaseDelay() {
+        return publisherRetryBaseDelay;
+    }
+
+    public void setPublisherRetryBaseDelay(Duration publisherRetryBaseDelay) {
+        this.publisherRetryBaseDelay = publisherRetryBaseDelay;
     }
 }

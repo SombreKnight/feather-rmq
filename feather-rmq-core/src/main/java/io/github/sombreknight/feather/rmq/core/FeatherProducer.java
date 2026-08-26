@@ -1,6 +1,5 @@
 package io.github.sombreknight.feather.rmq.core;
 
-import io.github.sombreknight.feather.rmq.exception.FeatherRmqException;
 import io.github.sombreknight.feather.rmq.support.FeatherCodec;
 import io.github.sombreknight.feather.rmq.support.FeatherHeaders;
 import io.github.sombreknight.feather.rmq.support.NamingStrategy;
@@ -27,14 +26,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * <pre>{@code
  * @Resource private FeatherProducer producer;
  *
- * producer.direct("order.created", event);                       // → {app}.direct
- * producer.topic("order.paid", event);                           // → {app}.topic
+ * producer.direct("order.created", event);                    // → {app}.direct
+ * producer.topic("order.paid", event);                        // → {app}.topic
  * producer.delay("order.created", event, Duration.ofMinutes(5)); // 延迟，消费者无感
  * producer.delayAt("order.created", event, Instant.parse("2026-08-23T10:00:00Z"));
+ * producer.topic("order.paid", event, Map.of("x-biz-version", "v2")); // 携带自定义头
  * }</pre>
  *
  * <p>延迟消息走 TTL + 死信链路：按 {@code bindKey + 秒数} 动态分区的延迟队列，
- * 到期后死信回投业务交换机，消费者完全无感知。不需要安装任何 RabbitMQ 插件。</p>
+ * 到期后死信回投同类型业务交换机（direct 延迟回投 {@code {app}.direct}，
+ * topic 延迟回投 {@code {app}.topic}），消费者完全无感知。不需要安装任何 RabbitMQ 插件。</p>
  *
  * @author sombreknight
  * @since 0.1.0
@@ -45,15 +46,26 @@ public class FeatherProducer {
     private final RabbitAdmin admin;
     private final FeatherCodec codec;
     private final String appName;
+    private final PublishReliabilityManager reliabilityManager;
 
     private final Set<String> declaredExchanges = ConcurrentHashMap.newKeySet();
     private final Set<String> declaredDelayQueues = ConcurrentHashMap.newKeySet();
 
     public FeatherProducer(RabbitTemplate template, RabbitAdmin admin, FeatherCodec codec, String appName) {
+        this(template, admin, codec, appName, null);
+    }
+
+    /**
+     * @param reliabilityManager 发布者确认可靠性管理器；开启 publisher-confirms 时由自动配置注入，
+     *                           未开启时为 {@code null}（仅发送，无补偿）
+     */
+    public FeatherProducer(RabbitTemplate template, RabbitAdmin admin, FeatherCodec codec, String appName,
+                           PublishReliabilityManager reliabilityManager) {
         this.template = template;
         this.admin = admin;
         this.codec = codec;
         this.appName = appName;
+        this.reliabilityManager = reliabilityManager;
     }
 
     // ==================== 对外发送 API ====================
@@ -62,23 +74,35 @@ public class FeatherProducer {
      * direct 发送：exchange = {@code {app}.direct}，routingKey 精确匹配消费者 bindKey。
      */
     public void direct(String routingKey, Object payload) {
-        send(ExchangeType.DIRECT, routingKey, payload, null);
+        send(ExchangeType.DIRECT, routingKey, payload, null, null);
+    }
+
+    public void direct(String routingKey, Object payload, Map<String, Object> headers) {
+        send(ExchangeType.DIRECT, routingKey, payload, null, headers);
     }
 
     /**
      * topic 发送：exchange = {@code {app}.topic}，routingKey 按通配符匹配消费者 bindKey。
      */
     public void topic(String routingKey, Object payload) {
-        send(ExchangeType.TOPIC, routingKey, payload, null);
+        send(ExchangeType.TOPIC, routingKey, payload, null, null);
+    }
+
+    public void topic(String routingKey, Object payload, Map<String, Object> headers) {
+        send(ExchangeType.TOPIC, routingKey, payload, null, headers);
     }
 
     /**
-     * 延迟 direct 发送：到期后以原 routingKey 回投业务交换机，消费者无感。
+     * 延迟 direct 发送：到期后以原 routingKey 回投 {@code {app}.direct}，消费者无感。
      *
      * @param delay 延迟时长，至少 1ms
      */
     public void delay(String routingKey, Object payload, Duration delay) {
-        send(ExchangeType.DIRECT, routingKey, payload, delay);
+        send(ExchangeType.DIRECT, routingKey, payload, delay, null);
+    }
+
+    public void delay(String routingKey, Object payload, Duration delay, Map<String, Object> headers) {
+        send(ExchangeType.DIRECT, routingKey, payload, delay, headers);
     }
 
     /**
@@ -90,7 +114,40 @@ public class FeatherProducer {
             direct(routingKey, payload);
             return;
         }
-        send(ExchangeType.DIRECT, routingKey, payload, Duration.ofMillis(millis));
+        delay(routingKey, payload, Duration.ofMillis(millis));
+    }
+
+    /**
+     * 通用发送（框架内部与高级用法）：type 决定业务交换机，delay 非空走延迟链路。
+     *
+     * <p>延迟消息到期后死信回投 {@code {app}.{type}}，因此 topic 延迟消息消费者按
+     * {@code @FeatherListener(type = TOPIC, bindKey = ...)} 订阅即可。</p>
+     */
+    public void send(ExchangeType type, String routingKey, Object payload, Duration delay, Map<String, Object> headers) {
+        String exchange = NamingStrategy.exchange(appName, type);
+        ensureExchange(exchange, type);
+        String traceId = UUID.randomUUID().toString();
+        Message message = codec.encode(payload, traceId, appName, headers);
+        CorrelationData correlation = new CorrelationData(traceId);
+        if (delay == null || delay.isZero() || delay.isNegative()) {
+            sendReliably(exchange, routingKey, message, correlation);
+            return;
+        }
+        long ttlMillis = delay.toMillis();
+        long ttlSeconds = Math.max(1, (ttlMillis + 999) / 1000);
+        String delayQueue = ensureDelayQueue(exchange, routingKey, ttlSeconds);
+        message.getMessageProperties().setExpiration(String.valueOf(ttlMillis));
+        sendReliably(NamingStrategy.DELAY_EXCHANGE, delayQueue, message, correlation);
+    }
+
+    /**
+     * 发送并（开启可靠性时）登记在途：correlationId = traceId，确认回调据此关联补偿链路。
+     */
+    private void sendReliably(String exchange, String routingKey, Message message, CorrelationData correlation) {
+        if (reliabilityManager != null) {
+            reliabilityManager.register(message, exchange, routingKey, correlation.getId());
+        }
+        template.send(exchange, routingKey, message, correlation);
     }
 
     // ==================== 内部使用（重试 / 死信，由监听注册器调用） ====================
@@ -120,23 +177,6 @@ public class FeatherProducer {
     }
 
     // ==================== 内部实现 ====================
-
-    private void send(ExchangeType type, String routingKey, Object payload, Duration delay) {
-        String exchange = NamingStrategy.exchange(appName, type);
-        ensureExchange(exchange, type);
-        String traceId = UUID.randomUUID().toString();
-        Message message = codec.encode(payload, traceId, appName);
-        CorrelationData correlation = new CorrelationData(traceId);
-        if (delay == null || delay.isZero() || delay.isNegative()) {
-            template.send(exchange, routingKey, message, correlation);
-            return;
-        }
-        long ttlMillis = delay.toMillis();
-        long ttlSeconds = Math.max(1, (ttlMillis + 999) / 1000);
-        String delayQueue = ensureDelayQueue(exchange, routingKey, ttlSeconds);
-        message.getMessageProperties().setExpiration(String.valueOf(ttlMillis));
-        template.send(NamingStrategy.DELAY_EXCHANGE, delayQueue, message, correlation);
-    }
 
     private void ensureExchange(String exchangeName, ExchangeType type) {
         if (!declaredExchanges.add(exchangeName)) {
