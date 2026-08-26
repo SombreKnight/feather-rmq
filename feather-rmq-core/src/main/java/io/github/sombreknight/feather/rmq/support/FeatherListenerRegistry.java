@@ -132,7 +132,7 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
      * 启动期校验消费方法签名：bindKey 非空、参数为 1~2 个（至多 1 个 payload + 至多 1 个
      * {@link FeatherMessage} 上下文）。
      */
-    private void validate(Method method, String bindKey) {
+    static void validate(Method method, String bindKey) {
         String where = method.getDeclaringClass().getName() + "#" + method.getName();
         if (!StringUtils.hasText(bindKey)) {
             throw new IllegalStateException("@FeatherListener/@FeatherDlqHandler bindKey is required: " + where);

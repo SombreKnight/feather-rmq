@@ -2,6 +2,7 @@ package io.github.sombreknight.feather.rmq.samples;
 
 import io.github.sombreknight.feather.rmq.annotation.FeatherDlqHandler;
 import io.github.sombreknight.feather.rmq.annotation.FeatherListener;
+import io.github.sombreknight.feather.rmq.annotation.FeatherPublisher;
 import io.github.sombreknight.feather.rmq.core.ExchangeType;
 import io.github.sombreknight.feather.rmq.core.FeatherMessage;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
@@ -42,7 +43,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
         })
 @Import({FeatherRmqIntegrationTest.TestConsumers.class, FeatherRmqIntegrationTest.TestConfig.class})
 class FeatherRmqIntegrationTest {
-
     private static boolean rabbitReachable;
 
     @BeforeAll
@@ -63,6 +63,9 @@ class FeatherRmqIntegrationTest {
     @Resource
     private FeatherProducer producer;
 
+    @Resource
+    private ItPublisher itPublisher;
+
     @BeforeEach
     void clearQueues() {
         TestConsumers.DIRECT.clear();
@@ -70,6 +73,10 @@ class FeatherRmqIntegrationTest {
         TestConsumers.DELAYED.clear();
         TestConsumers.DLQ.clear();
         TestConsumers.HEADER.clear();
+        TestConsumers.RETRY_SUCCESS.clear();
+        TestConsumers.OVERRIDE.clear();
+        TestConsumers.DECLARATIVE.clear();
+        TestConsumers.RETRY_COUNTER.set(0);
         TestConfig.FAILURES.set(0);
     }
 
@@ -117,6 +124,34 @@ class FeatherRmqIntegrationTest {
         assertThat(TestConfig.FAILURES.get()).isGreaterThan(0);
     }
 
+    @Test
+    void topicDelayedMessageReachesTopicConsumer() throws Exception {
+        // delay 与 type 正交：topic 延迟消息到期死信回投 {app}.topic，按 TOPIC bindKey 订阅即可收到
+        producer.send(ExchangeType.TOPIC, "it.topic.delay", "hello-topic-delay", Duration.ofSeconds(2), null);
+        assertThat(await(TestConsumers.TOPIC)).isEqualTo("hello-topic-delay");
+    }
+
+    @Test
+    void retrySucceedsOnSecondAttempt() throws Exception {
+        // 第一次消费抛异常 → 指数退避重投 → 第二次成功（retryCount=1 暴露给消费者）
+        producer.direct("it.retry.success", "retry-me");
+        assertThat(await(TestConsumers.RETRY_SUCCESS)).isEqualTo("retry-me|retry=1");
+    }
+
+    @Test
+    void declarativePublisherInterfaceEndToEnd() throws Exception {
+        // 声明式发布者（接口代理）端到端：接口由测试类定义在 samples 主包下，被 Registrar 扫描注册
+        itPublisher.send("via-interface");
+        assertThat(await(TestConsumers.DECLARATIVE)).isEqualTo("via-interface");
+    }
+
+    @Test
+    void queueNameOverrideTakesEffect() throws Exception {
+        // queueName 覆盖默认命名：消息进入自定义队列而非约定队列
+        producer.direct("it.override", "custom-queue-msg");
+        assertThat(await(TestConsumers.OVERRIDE)).isEqualTo("custom-queue-msg");
+    }
+
     // ==================== 测试消费者 ====================
 
     @Component
@@ -127,6 +162,10 @@ class FeatherRmqIntegrationTest {
         static final ConcurrentLinkedQueue<String> DELAYED = new ConcurrentLinkedQueue<>();
         static final ConcurrentLinkedQueue<String> DLQ = new ConcurrentLinkedQueue<>();
         static final ConcurrentLinkedQueue<String> HEADER = new ConcurrentLinkedQueue<>();
+        static final ConcurrentLinkedQueue<String> RETRY_SUCCESS = new ConcurrentLinkedQueue<>();
+        static final ConcurrentLinkedQueue<String> OVERRIDE = new ConcurrentLinkedQueue<>();
+        static final ConcurrentLinkedQueue<String> DECLARATIVE = new ConcurrentLinkedQueue<>();
+        static final AtomicInteger RETRY_COUNTER = new AtomicInteger();
 
         @FeatherListener(bindKey = "it.direct")
         public void onDirect(String payload) {
@@ -157,6 +196,24 @@ class FeatherRmqIntegrationTest {
         public void onDead(String payload, FeatherMessage message) {
             DLQ.add(payload + "|" + message.getDeadReason());
         }
+
+        @FeatherListener(bindKey = "it.retry.success")
+        public void onRetrySuccess(String payload, FeatherMessage message) {
+            if (RETRY_COUNTER.incrementAndGet() == 1) {
+                throw new IllegalStateException("first attempt fails, will succeed on retry");
+            }
+            RETRY_SUCCESS.add(payload + "|retry=" + message.getRetryCount());
+        }
+
+        @FeatherListener(bindKey = "it.override", queueName = "custom.it.queue")
+        public void onOverride(String payload) {
+            OVERRIDE.add(payload);
+        }
+
+        @FeatherListener(bindKey = "it.declarative")
+        public void onDeclarative(String payload) {
+            DECLARATIVE.add(payload);
+        }
     }
 
     // ==================== 测试配置：收集 SendFailureHandler 调用 ====================
@@ -183,4 +240,13 @@ class FeatherRmqIntegrationTest {
         }
         throw new AssertionError("timed out waiting for message on queue");
     }
+}
+
+/**
+ * 声明式发布者测试接口：定义在 samples 主包下，启动时被 {@link FeatherPublisherRegistrar} 扫描注册。
+ */
+interface ItPublisher {
+
+    @FeatherPublisher(routingKey = "it.declarative")
+    void send(String payload);
 }
