@@ -3,6 +3,7 @@ package io.github.sombreknight.feather.rmq.autoconfigure;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
 import io.github.sombreknight.feather.rmq.core.FeatherPublisherFactory;
 import io.github.sombreknight.feather.rmq.core.PublishReliabilityManager;
+import io.github.sombreknight.feather.rmq.core.QueueType;
 import io.github.sombreknight.feather.rmq.core.SendFailureHandler;
 import io.github.sombreknight.feather.rmq.support.FeatherCodec;
 import io.github.sombreknight.feather.rmq.support.FeatherListenerRegistry;
@@ -12,6 +13,7 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -83,6 +85,35 @@ class FeatherRmqAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(FeatherProducer.class);
+                });
+    }
+
+    @Test
+    void queueTypeDefaultsToClassic() {
+        runner.withPropertyValues("spring.application.name=test-app")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(FeatherProducer.class);
+                    FeatherProducer producer = context.getBean(FeatherProducer.class);
+                    assertThat((QueueType) ReflectionTestUtils.getField(producer, "queueType"))
+                            .isEqualTo(QueueType.CLASSIC);
+                    FeatherListenerRegistry registry = context.getBean(FeatherListenerRegistry.class);
+                    assertThat((QueueType) ReflectionTestUtils.getField(registry, "queueType"))
+                            .isEqualTo(QueueType.CLASSIC);
+                });
+    }
+
+    @Test
+    void queueTypePropertyMapsToQuorum() {
+        runner.withPropertyValues("spring.application.name=test-app", "feather.rmq.queue-type=quorum")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    FeatherProducer producer = context.getBean(FeatherProducer.class);
+                    assertThat((QueueType) ReflectionTestUtils.getField(producer, "queueType"))
+                            .isEqualTo(QueueType.QUORUM);
+                    FeatherListenerRegistry registry = context.getBean(FeatherListenerRegistry.class);
+                    assertThat((QueueType) ReflectionTestUtils.getField(registry, "queueType"))
+                            .isEqualTo(QueueType.QUORUM);
                 });
     }
 }

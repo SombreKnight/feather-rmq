@@ -16,6 +16,7 @@
 - **延迟消息开箱即用**：TTL + 死信实现，无需安装任何 RabbitMQ 插件，消费者无感（topic 延迟同样支持）
 - **失败自动重试 + 死信**：指数退避（2s/10s/1min/5min/30min），默认 5 次后进 DLQ，`@FeatherDlqHandler` 兜底
 - **发布可靠性闭环**：`feather.rmq.publisher-confirms=true` 开启确认 + mandatory 不可路由检测，nack / 不可路由 / 超时未确认统一退避重发，耗尽后交由可插拔的 `SendFailureHandler`
+- **quorum 队列高可用**：`feather.rmq.queue-type=quorum` 一行配置开启 RabbitMQ 4.x 集群高可用（经典镜像已随 4.x 移除，quorum 为唯一内置途径）
 - **命名约定单一事实源**：队列名自带 `{producer}.{consumer}.{bindKey}` 完整链路，管理后台一眼可读
 - **启动期校验**：发布/消费方法签名非法在启动时 fail-fast，不等到线上第一次发消息才暴露
 - **消息身份全程稳定**：同一业务消息的所有投递（首投/重试/死信/发送端重发）共享同一个 messageId，消费者可自行幂等
@@ -168,6 +169,39 @@ dlq exchange   = feather.dlq（框架内部，用户不可见）
 - 消费者不需要定义队列名（可选 `queueName` 覆盖，仅对接已有队列等特殊场景）
 - 延迟消息到期后死信回投同类型业务交换机：direct 延迟回投 `{app}.direct`，
   topic 延迟回投 `{app}.topic`（`@FeatherListener(type = TOPIC, bindKey = ...)` 订阅即可）
+
+## 队列类型（quorum 集群高可用）
+
+```yaml
+feather:
+  rmq:
+    queue-type: quorum    # classic（默认）| quorum
+```
+
+连接层已支持多节点 failover（`addresses` 逗号分隔），`queue-type` 补齐队列层高可用：
+业务队列 / DLQ / 延迟队列统一按配置声明，quorum 模式下自动附加 `x-queue-type=quorum`。
+
+### 何时使用
+
+- RabbitMQ 4.x 集群高可用 —— 4.x 已移除经典镜像（ha-mode policy），**quorum 是集群高可用的唯一内置途径**；
+- 单机 / 非高可用场景保持默认 `classic` 即可（任意 RabbitMQ 版本，性能更优）。
+
+### 版本与兼容性
+
+| 项目 | 说明 |
+|---|---|
+| 最低版本 | quorum 的 per-message TTL（延迟/重试链路）需 **RabbitMQ 3.13+** |
+| 默认值 | `classic`，切换不破坏存量用户 |
+| 队列约束 | quorum 必须 durable、不支持 exclusive / auto-delete —— 框架声明天然满足，启动期 fail-fast 校验 |
+
+### 运维注意事项
+
+- **切换 queue-type 需删除重建已有队列**：RabbitMQ 不允许就地变更队列类型，存量 classic 队列在 quorum 配置下重启会 406；
+- **预建队列的参数必须与框架完全一致**：RabbitMQ 对重复声明比对整个参数集，预建 quorum 队列时请只带
+  `x-queue-type=quorum`（延迟队列另有 `x-dead-letter-exchange` / `x-dead-letter-routing-key`），
+  额外参数（如 `x-max-length`）会导致 406；
+- **延迟队列资源放大**：框架按 TTL 秒数动态分桶建延迟队列，quorum 下每个分桶是一个 Raft 组（3 副本），
+  延迟档位多时队列数量与副本消耗会明显增加，请按需评估。
 
 ## 重试与死信
 

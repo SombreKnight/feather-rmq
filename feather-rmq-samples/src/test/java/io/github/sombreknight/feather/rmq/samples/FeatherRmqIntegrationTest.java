@@ -35,7 +35,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * <p>覆盖：direct 往返、topic 通配、自定义头传递、延迟投递、失败重试→DLQ、
  * 不可路由 → 可靠性重发 → SendFailureHandler（publisher-confirms 链路）。</p>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
+@SpringBootTest(classes = SamplesApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "feather.rmq.publisher-retry-max=1",
                 "feather.rmq.publisher-retry-base-delay=100ms",

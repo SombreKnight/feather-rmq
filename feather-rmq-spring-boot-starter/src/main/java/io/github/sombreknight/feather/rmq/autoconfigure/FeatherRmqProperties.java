@@ -1,5 +1,6 @@
 package io.github.sombreknight.feather.rmq.autoconfigure;
 
+import io.github.sombreknight.feather.rmq.core.QueueType;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
@@ -22,6 +23,7 @@ import java.time.Duration;
  *     publisher-confirm-timeout: 60s      # 无确认超时（默认 60s）
  *     publisher-retry-max: 5              # 失败重发上限（默认 5）
  *     publisher-retry-base-delay: 1s      # 重发退避基数（默认 1s，第 N 次延迟 base*2^(N-1)）
+ *     queue-type: classic                 # 队列类型：classic（默认）| quorum（4.x 集群高可用，需 3.13+）
  * }</pre>
  *
  * @author sombreknight
@@ -63,6 +65,15 @@ public class FeatherRmqProperties {
 
     /** 重发退避基数：第 N 次重发延迟 base * 2^(N-1)，默认 1s */
     private Duration publisherRetryBaseDelay = Duration.ofSeconds(1);
+
+    /**
+     * 队列类型，默认 {@link QueueType#CLASSIC}（兼容任意 RabbitMQ 版本）。
+     * {@link QueueType#QUORUM} 用于 4.x 集群高可用：业务队列 / DLQ / 延迟队列统一按
+     * {@code x-queue-type=quorum} 声明；注意 quorum 队列必须 durable 且不支持 exclusive
+     * （框架声明天然满足），per-message TTL（延迟/重试链路）需 RabbitMQ 3.13+。
+     * 切换 queue-type 需删除重建已有队列（RabbitMQ 不允许就地变更队列类型）。
+     */
+    private QueueType queueType = QueueType.CLASSIC;
 
     public boolean isEnabled() {
         return enabled;
@@ -142,5 +153,13 @@ public class FeatherRmqProperties {
 
     public void setPublisherRetryBaseDelay(Duration publisherRetryBaseDelay) {
         this.publisherRetryBaseDelay = publisherRetryBaseDelay;
+    }
+
+    public QueueType getQueueType() {
+        return queueType;
+    }
+
+    public void setQueueType(QueueType queueType) {
+        this.queueType = queueType == null ? QueueType.CLASSIC : queueType;
     }
 }

@@ -126,7 +126,7 @@ public class FeatherRmqAutoConfiguration {
                                            Environment environment,
                                            ObjectProvider<PublishReliabilityManager> reliabilityManagerProvider) {
         return new FeatherProducer(rabbitTemplate, rabbitAdmin, featherCodec, resolveAppName(properties, environment),
-                reliabilityManagerProvider.getIfAvailable());
+                reliabilityManagerProvider.getIfAvailable(), properties.getQueueType());
     }
 
     @Bean
@@ -145,7 +145,7 @@ public class FeatherRmqAutoConfiguration {
                                                            FeatherRmqProperties properties,
                                                            Environment environment) {
         return new FeatherListenerRegistry(applicationContext, connectionFactory, rabbitAdmin, featherCodec,
-                featherProducer, resolveAppName(properties, environment));
+                featherProducer, resolveAppName(properties, environment), properties.getQueueType());
     }
 
     /**

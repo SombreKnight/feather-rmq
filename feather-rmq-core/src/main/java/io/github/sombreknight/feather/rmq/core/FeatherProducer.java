@@ -13,6 +13,7 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.time.Duration;
+
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -47,12 +48,13 @@ public class FeatherProducer {
     private final FeatherCodec codec;
     private final String appName;
     private final PublishReliabilityManager reliabilityManager;
+    private final QueueType queueType;
 
     private final Set<String> declaredExchanges = ConcurrentHashMap.newKeySet();
     private final Set<String> declaredDelayQueues = ConcurrentHashMap.newKeySet();
 
     public FeatherProducer(RabbitTemplate template, RabbitAdmin admin, FeatherCodec codec, String appName) {
-        this(template, admin, codec, appName, null);
+        this(template, admin, codec, appName, null, QueueType.CLASSIC);
     }
 
     /**
@@ -61,11 +63,23 @@ public class FeatherProducer {
      */
     public FeatherProducer(RabbitTemplate template, RabbitAdmin admin, FeatherCodec codec, String appName,
                            PublishReliabilityManager reliabilityManager) {
+        this(template, admin, codec, appName, reliabilityManager, QueueType.CLASSIC);
+    }
+
+    /**
+     * @param reliabilityManager 发布者确认可靠性管理器；开启 publisher-confirms 时由自动配置注入，
+     *                           未开启时为 {@code null}（仅发送，无补偿）
+     * @param queueType          队列类型（延迟队列声明使用）：{@link QueueType#CLASSIC}（默认）|
+     *                           {@link QueueType#QUORUM}（需 RabbitMQ 3.13+）
+     */
+    public FeatherProducer(RabbitTemplate template, RabbitAdmin admin, FeatherCodec codec, String appName,
+                           PublishReliabilityManager reliabilityManager, QueueType queueType) {
         this.template = template;
         this.admin = admin;
         this.codec = codec;
         this.appName = appName;
         this.reliabilityManager = reliabilityManager;
+        this.queueType = queueType == null ? QueueType.CLASSIC : queueType;
     }
 
     // ==================== 对外发送 API ====================
@@ -194,9 +208,19 @@ public class FeatherProducer {
         args.put("x-dead-letter-exchange", exchangeName);
         args.put("x-dead-letter-routing-key", bindKey);
         admin.declareExchange(new ExchangeBuilder(NamingStrategy.DELAY_EXCHANGE, "direct").durable(true).build());
-        admin.declareQueue(new Queue(queueName, true, false, false, args));
+        admin.declareQueue(buildQueue(queueName, args));
         admin.declareBinding(new Binding(queueName, Binding.DestinationType.QUEUE,
                 NamingStrategy.DELAY_EXCHANGE, queueName, new HashMap<>()));
         return queueName;
+    }
+
+    // ==================== 声明辅助 ====================
+
+    /**
+     * 按配置的队列类型构建声明（quorum 附加 x-queue-type，含 fail-fast 校验）。
+     */
+    private Queue buildQueue(String queueName, Map<String, Object> args) {
+        queueType.validate(queueName, true, false, false);
+        return new Queue(queueName, true, false, false, queueType.withArguments(args));
     }
 }

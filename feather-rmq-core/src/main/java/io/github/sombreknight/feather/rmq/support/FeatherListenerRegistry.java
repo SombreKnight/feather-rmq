@@ -6,6 +6,7 @@ import io.github.sombreknight.feather.rmq.annotation.FeatherListener;
 import io.github.sombreknight.feather.rmq.core.ExchangeType;
 import io.github.sombreknight.feather.rmq.core.FeatherMessage;
 import io.github.sombreknight.feather.rmq.core.FeatherProducer;
+import io.github.sombreknight.feather.rmq.core.QueueType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.Binding;
@@ -52,6 +53,7 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
     private final FeatherCodec codec;
     private final FeatherProducer producer;
     private final String appName;
+    private final QueueType queueType;
 
     private final List<SimpleMessageListenerContainer> containers = new ArrayList<>();
     private final Set<String> declaredQueues = ConcurrentHashMap.newKeySet();
@@ -62,12 +64,27 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
                                    FeatherCodec codec,
                                    FeatherProducer producer,
                                    String appName) {
+        this(applicationContext, connectionFactory, rabbitAdmin, codec, producer, appName, QueueType.CLASSIC);
+    }
+
+    /**
+     * @param queueType 队列类型（业务队列 / DLQ 声明使用）：{@link QueueType#CLASSIC}（默认）|
+     *                  {@link QueueType#QUORUM}（需 RabbitMQ 3.13+）
+     */
+    public FeatherListenerRegistry(ApplicationContext applicationContext,
+                                   ConnectionFactory connectionFactory,
+                                   RabbitAdmin rabbitAdmin,
+                                   FeatherCodec codec,
+                                   FeatherProducer producer,
+                                   String appName,
+                                   QueueType queueType) {
         this.applicationContext = applicationContext;
         this.connectionFactory = connectionFactory;
         this.rabbitAdmin = rabbitAdmin;
         this.codec = codec;
         this.producer = producer;
         this.appName = appName;
+        this.queueType = queueType == null ? QueueType.CLASSIC : queueType;
     }
 
     @Override
@@ -192,7 +209,15 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
         if (!declaredQueues.add(queueName)) {
             return;
         }
-        rabbitAdmin.declareQueue(new Queue(queueName, true));
+        rabbitAdmin.declareQueue(buildQueue(queueName));
+    }
+
+    /**
+     * 按配置的队列类型构建声明（quorum 附加 x-queue-type，含 fail-fast 校验）。
+     */
+    private Queue buildQueue(String queueName) {
+        queueType.validate(queueName, true, false, false);
+        return new Queue(queueName, true, false, false, queueType.withArguments(new HashMap<>()));
     }
 
     private void declareBinding(String queueName, String exchangeName, String bindKey) {
@@ -205,7 +230,7 @@ public class FeatherListenerRegistry implements SmartInitializingSingleton {
             return;
         }
         declareExchange(NamingStrategy.DLQ_EXCHANGE, ExchangeType.DIRECT);
-        rabbitAdmin.declareQueue(new Queue(dlqQueueName, true));
+        rabbitAdmin.declareQueue(buildQueue(dlqQueueName));
         rabbitAdmin.declareBinding(new Binding(dlqQueueName, Binding.DestinationType.QUEUE,
                 NamingStrategy.DLQ_EXCHANGE, queueName, new HashMap<>()));
     }

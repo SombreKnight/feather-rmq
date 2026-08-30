@@ -167,6 +167,43 @@ class FeatherProducerTest {
                 any(CorrelationData.class));
     }
 
+    @Test
+    void quorumModeDeclaresDelayQueueWithXQueueType() {
+        producer = new FeatherProducer(template, admin, new FeatherCodec(new ObjectMapper()),
+                "order-service", null, QueueType.QUORUM);
+
+        producer.delay("order.created", "payload", Duration.ofSeconds(10));
+
+        ArgumentCaptor<Queue> queueCaptor = ArgumentCaptor.forClass(Queue.class);
+        verify(admin).declareQueue(queueCaptor.capture());
+        Queue delayQueue = queueCaptor.getValue();
+        assertThat(delayQueue.getArguments())
+                .containsEntry("x-queue-type", "quorum")
+                .containsEntry("x-dead-letter-exchange", "order-service.direct")
+                .containsEntry("x-dead-letter-routing-key", "order.created");
+    }
+
+    @Test
+    void classicModeDelayQueueHasNoXQueueType() {
+        producer.delay("order.created", "payload", Duration.ofSeconds(10));
+
+        ArgumentCaptor<Queue> queueCaptor = ArgumentCaptor.forClass(Queue.class);
+        verify(admin).declareQueue(queueCaptor.capture());
+        assertThat(queueCaptor.getValue().getArguments()).doesNotContainKey("x-queue-type");
+    }
+
+    @Test
+    void nullQueueTypeFallsBackToClassic() {
+        producer = new FeatherProducer(template, admin, new FeatherCodec(new ObjectMapper()),
+                "order-service", null, null);
+
+        producer.delay("order.created", "payload", Duration.ofSeconds(10));
+
+        ArgumentCaptor<Queue> queueCaptor = ArgumentCaptor.forClass(Queue.class);
+        verify(admin).declareQueue(queueCaptor.capture());
+        assertThat(queueCaptor.getValue().getArguments()).doesNotContainKey("x-queue-type");
+    }
+
     private static Message rawMessageWithRetry(int retryCount) {
         MessageProperties props = new MessageProperties();
         props.setMessageId("trace-1");
